@@ -4,5 +4,6 @@ desc: 通过 Grok API 进行实时联网搜索，返回综合答案和来源链�
 version: v1.6.7
 author: piexian
 repo: https://github.com/piexian/astrbot_plugin_grok_web_search
+social_link: https://plugins.eloina.cn/author/piexian
 astrbot_version: ">=4.9.2"
 support_platforms: []
