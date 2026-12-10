@@ -37,7 +37,7 @@ from astrbot.core.utils.active_event_registry import active_event_registry
 from astrbot.core.utils.shared_preferences import SharedPreferences
 from conftest import PKG, load
 from mcp.types import CallToolResult
-from native_services import service_context
+from native_services import initialize_plugin, service_context
 from PIL import Image as PILImage
 
 pytestmark = pytest.mark.asyncio
@@ -112,6 +112,20 @@ async def next_wake(plugin):
     assert wake.source == "background_task"
     assert '"tool_args": {}' in wake.message_str
     return wake
+
+
+@pytest.mark.parametrize("grouped", [True, False])
+@pytest.mark.parametrize("enable_fetch", [True, False])
+async def test_registered_tools_follow_fetch_setting(grouped, enable_fetch):
+    settings = {"enable_fetch": enable_fetch}
+    config = {"tool_settings": settings} if grouped else settings
+    plugin = main.GrokSearchPlugin(service_context(), config)
+    await initialize_plugin(plugin)
+
+    tools = plugin.context.get_llm_tool_manager().func_list
+    expected = [SEARCH, FETCH] if enable_fetch else [SEARCH]
+    assert [tool.name for tool in tools] == expected
+    assert all(tool.active for tool in tools)
 
 
 async def test_registered_schema_and_inline_modes(plugin, tmp_path, monkeypatch):

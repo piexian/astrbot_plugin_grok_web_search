@@ -25,8 +25,6 @@
 1. 在 AstrBot 插件市场搜索 `Grok联网搜索` 点击安装
 2. 在插件界面右下角点击加号选择从链接安装输入 ` https://github.com/piexian/astrbot_plugin_grok_web_search  `
 
-升级时，插件只停用能通过旧受管清单和文件内容确认来源的本地 `grok-search` Skill。安装目录、持久化副本和私有配置都会保留；无法确认来源的自定义副本由管理员处理。
-
 ## 配置
 
 ### 供应商设置

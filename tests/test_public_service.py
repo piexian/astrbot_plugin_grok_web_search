@@ -273,7 +273,6 @@ async def test_status_and_capabilities_have_no_side_effects(monkeypatch):
 
     monkeypatch.setattr(aiohttp, "ClientSession", _boom)
     monkeypatch.setattr(plugin, "_validate_config", _boom)
-    monkeypatch.setattr(main_mod, "retire_legacy_skill", _boom)
     monkeypatch.setattr(font_loader, "begin_job", _boom)
 
     for _ in range(2):

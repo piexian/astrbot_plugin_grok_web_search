@@ -22,7 +22,6 @@ from astrbot.core.utils.quoted_message.chain_parser import (
 
 from .api.saucenao import saucenao_search
 from .api.serpapi_lens import serpapi_lens_search
-from .legacy_skill import retire_legacy_skill
 from .llm_tools import GrokTool, prepared_search_message
 from .public_api import GrokSearchServiceImpl
 from .service_protocol import GrokSearchService
@@ -324,11 +323,6 @@ class GrokSearchPlugin(Star):
 
         # 校验 base_url/api_key
         await self._validate_config()
-
-        try:
-            await retire_legacy_skill(PLUGIN_NAME)
-        except Exception as exc:
-            logger.warning(f"[{PLUGIN_NAME}] 停用旧版 grok-search Skill 时出错：{exc}")
 
         self.context.service.provide((GrokSearchService, GrokSearchServiceImpl(self)))
 
