@@ -26,6 +26,7 @@ def test_manifest_covers_shared_core_and_excludes_noise():
     assert not any("test" in r for r in rels)
     assert "tool/card_render.py" not in rels
     assert "tool/font_loader.py" not in rels
+    assert rels.isdisjoint({"main.py", "public_api.py", "service_protocol.py"})
 
 
 def test_sync_to_persistent_copies_and_preserves_config(tmp_path):
@@ -308,8 +309,7 @@ def test_installed_skill_layout_imports_without_repo(tmp_path):
         assert (tmp_path / rel).is_file(), rel
 
 
-# initialize 安装门控与 terminate 非阻塞等待的行为回归见 tests/test_render_lifecycle.py
-# （以 AST 摘取方法 + 受控命名空间真实执行验证，而非源码字符串断言）。
+# 插件初始化与卸载的行为回归见 tests/test_render_lifecycle.py。
 
 
 def test_main_card_render_is_offloaded_to_thread():

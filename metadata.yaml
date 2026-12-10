@@ -5,5 +5,5 @@ version: v1.6.7
 author: piexian
 repo: https://github.com/piexian/astrbot_plugin_grok_web_search
 social_link: https://plugins.eloina.cn/author/piexian
-astrbot_version: ">=4.9.2"
+astrbot_version: ">=4.30.4"
 support_platforms: []

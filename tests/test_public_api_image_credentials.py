@@ -1,4 +1,4 @@
-"""SDK 反向搜图凭据的就绪状态与调用准入。"""
+"""原生服务的反向搜图凭据检查。"""
 
 import asyncio
 from types import SimpleNamespace
@@ -54,12 +54,11 @@ def test_invalid_image_credentials_reject_selected_backend(
     if has_grok_credentials:
         config.update(base_url="https://example.com/v1", api_key="grok-key")
     backend = AsyncMock(return_value={"ok": True})
-    service = public_api.GrokSearchService(
+    service = public_api.GrokSearchServiceImpl(
         SimpleNamespace(_cfg=config.get, _run_reverse_image_search=backend)
     )
-    service.mark_initialized()
 
-    status = service.get_status()
+    status = asyncio.run(service.get_status())
     assert status["image_search_ready"] is False
     assert status["ready"] is has_grok_credentials
 
@@ -77,12 +76,11 @@ def test_valid_image_credentials_admit_selected_backend(provider, key):
     config = {f"{provider}_api_key": key}
     result = {"ok": True, "evidence_text": "fixture evidence"}
     backend = AsyncMock(return_value=result)
-    service = public_api.GrokSearchService(
+    service = public_api.GrokSearchServiceImpl(
         SimpleNamespace(_cfg=config.get, _run_reverse_image_search=backend)
     )
-    service.mark_initialized()
 
-    status = service.get_status()
+    status = asyncio.run(service.get_status())
     assert status["image_search_ready"] is True
     assert status["ready"] is True
 

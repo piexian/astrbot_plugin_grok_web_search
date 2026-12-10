@@ -1,8 +1,4 @@
-"""渲染卸载/主题隔离与字体作业生命周期的实际行为回归。
-
-main.py 无法在测试进程直接 import（astrbot 运行时），与 test_prompt_contracts
-一致地以 AST 摘取方法、注入受控命名空间后执行，验证真实行为而非源码字符串。
-"""
+"""渲染测试按方法隔离，初始化和卸载测试使用真实插件与宿主服务注册表。"""
 
 import ast
 import asyncio
@@ -14,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import ROOT, load
+from native_services import initialize_plugin, service_context
 
 card_render = load("tool.card_render")
 font_loader = load("tool.font_loader")
@@ -373,88 +370,47 @@ def test_render_repeated_cancel_preserves_cancelled_semantics_on_render_error():
 # ─── initialize：Skill 同步/安装是工具切换门槛 ────────────────
 
 
-def _init_namespace():
-    return {"__name__": "init_ns", "asyncio": asyncio, "threading": threading}
-
-
-def _make_init_plugin(migrate_ok, install_ok, enable_skill=True):
-    plugin_cls = _exec_method("initialize", _init_namespace())
-    plugin = plugin_cls.__new__(plugin_cls)
-    plugin.config = {}
-    plugin._font_thread = None
-    plugin._font_job = None
-    plugin._cfg = lambda key, default=None: {
-        "render_as_image": False,
-        "enable_skill": enable_skill,
-        "enable_fetch": False,
-        "base_url": "",
-        "api_key": "",
-    }.get(key, default)
-    calls = []
-
-    async def _validate():
-        calls.append("validate")
-
-    plugin._validate_config = _validate
-    plugin._migrate_skill_to_persistent = lambda: calls.append("migrate") or migrate_ok
-    plugin._install_skill = lambda: calls.append("install") or install_ok
-    plugin._unregister_skill_tools = lambda: calls.append("skill-tools-removed")
-    plugin._unregister_fetch_tool_if_disabled = lambda: calls.append("fetch-maybe")
-    plugin._uninstall_skill = lambda: calls.append("uninstall-skill")
-    return plugin, calls
-    return plugin, calls
-
-
-def test_initialize_switches_tools_only_when_sync_and_install_succeed():
-    plugin, calls = _make_init_plugin(migrate_ok=True, install_ok=True)
-    asyncio.run(plugin.initialize())
-    assert "skill-tools-removed" in calls
-    assert "fetch-maybe" not in calls
-
-
-def test_initialize_sync_failure_keeps_llm_tools_and_skips_install():
-    plugin, calls = _make_init_plugin(migrate_ok=False, install_ok=True)
-    asyncio.run(plugin.initialize())
-    assert "migrate" in calls
-    assert "install" not in calls, "同步失败不得打包旧内容安装"
-    assert "skill-tools-removed" not in calls
-    assert "fetch-maybe" in calls
-
-
-def test_initialize_install_failure_keeps_llm_tools():
-    plugin, calls = _make_init_plugin(migrate_ok=True, install_ok=False)
-    asyncio.run(plugin.initialize())
-    assert "skill-tools-removed" not in calls
-    assert "fetch-maybe" in calls
-
-
-def test_initialize_without_skill_uninstalls_and_gates_fetch():
-    plugin, calls = _make_init_plugin(
-        migrate_ok=True, install_ok=True, enable_skill=False
+@pytest.mark.parametrize("fetch", [False, True])
+@pytest.mark.parametrize(
+    ("skill", "sync", "install", "expected_calls", "takeover"),
+    [
+        (False, False, False, ["uninstall"], False),
+        (True, False, True, ["sync"], False),
+        (True, True, False, ["sync", "install"], False),
+        (True, True, True, ["sync", "install"], True),
+    ],
+)
+def test_skill_takeover_preserves_registered_tool_state(
+    fetch, skill, sync, install, expected_calls, takeover
+):
+    context = service_context()
+    plugin = load("main").GrokSearchPlugin(
+        context, {"tool_settings": {"enable_skill": skill, "enable_fetch": fetch}}
     )
-    asyncio.run(plugin.initialize())
-    assert "uninstall-skill" in calls
-    assert "skill-tools-removed" not in calls
-    assert "fetch-maybe" in calls
+    manager = context.get_llm_tool_manager()
+    names = ["grok_web_search", "grok_web_fetch"] if fetch else ["grok_web_search"]
+    assert [tool.name for tool in manager.func_list] == names
+    search = manager.get_func("grok_web_search")
+    search.active = False  # 宿主在构造之后、initialize 之前恢复停用状态。
+
+    calls = []
+    plugin._migrate_skill_to_persistent = lambda: calls.append("sync") or sync
+    plugin._install_skill = lambda: calls.append("install") or install
+    plugin._uninstall_skill = lambda: calls.append("uninstall")
+    asyncio.run(initialize_plugin(plugin))
+
+    assert calls == expected_calls
+    assert [tool.name for tool in manager.func_list] == ([] if takeover else names)
+    if not takeover:
+        assert manager.get_func("grok_web_search") is search
+        assert not search.active
 
 
 # ─── terminate：取消作业 + 异步有界等待 ───────────────────────
 
 
 def _make_terminate_plugin(job, thread):
-    namespace = {
-        "__name__": "term_ns",
-        "__package__": "grok_plugin_under_test",
-        "asyncio": asyncio,
-        "threading": threading,
-        "PLUGIN_NAME": "grok_plugin_under_test",
-        "logger": SimpleNamespace(
-            warning=lambda *a, **k: None, info=lambda *a, **k: None
-        ),
-        "_FONT_STOP_JOIN_SECONDS": 10.0,
-    }
-    plugin_cls = _exec_method("terminate", namespace)
-    plugin = plugin_cls.__new__(plugin_cls)
+    plugin = load("main").GrokSearchPlugin(service_context())
     plugin._font_job = job
     plugin._font_thread = thread
     return plugin

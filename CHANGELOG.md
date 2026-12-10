@@ -1,5 +1,16 @@
 <!-- 更新日志只记录插件用户最终可见的功能变化和插件运行行为变化；仓库整理、开发工具、测试、文档与 CI 等内部改动不记录，未发布版本的中间开发过程和阶段性修复不单独记录，按最终交付的插件用户可见行为归纳。 -->
 
+## [1.7.0] - 未发布
+
+### Changed
+
+- 本版不再兼容 AstrBot 4.30.3 及更早版本。请先将 AstrBot 升级到 4.30.4 或更高版本，再升级插件；暂时不能升级宿主的用户可以继续使用插件 v1.6.7。
+- 插件间调用改用 `await context.service.require("piexian/astrbot_plugin_grok_web_search", "grok-web-search")`，不再提供 SDK v1 的 `get_service()` 或 `wait_ready()`。取得句柄后用 `await service.get_status()` 查询配置；卸载或重载后重新获取句柄。见[迁移说明](docs/plugin-api.md)。
+
+### Added
+
+- `grok_web_search` 和 `grok_web_fetch` 支持按次传入 `background_task: true`。AstrBot 提交后返回任务 ID，完成后用结果唤醒原会话；默认或当前上下文不能直接回复用户时，工具仍在前台返回结果。
+
 ## [1.6.7] - 2026-10-05
 
 ### Fixed

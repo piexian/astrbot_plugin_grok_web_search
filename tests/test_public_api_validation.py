@@ -1,4 +1,4 @@
-"""SDK 搜索参数校验无需完整 AstrBot 运行时即可验证。"""
+"""原生服务在分发搜索前校验提示词。"""
 
 import asyncio
 from types import SimpleNamespace
@@ -16,8 +16,7 @@ def search_service():
     result = {"ok": True, "content": "Answer", "sources": []}
     backend = AsyncMock(return_value=result)
     plugin = SimpleNamespace(_cfg=config.get, _do_search=backend)
-    service = public_api.GrokSearchService(plugin)
-    service.mark_initialized()
+    service = public_api.GrokSearchServiceImpl(plugin)
     return service, backend
 
 

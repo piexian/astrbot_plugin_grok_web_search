@@ -29,12 +29,10 @@ from astrbot.core.utils.quoted_message.chain_parser import (
 
 from .api.saucenao import saucenao_search
 from .api.serpapi_lens import serpapi_lens_search
-from .public_api import GrokSearchService
+from .llm_tools import GrokTool, prepared_search_message
+from .public_api import GrokSearchServiceImpl
+from .service_protocol import GrokSearchService
 
-try:
-    from astrbot.core.provider.register import llm_tools as _llm_tools_registry
-except ImportError:
-    _llm_tools_registry = None
 try:
     from astrbot.core.utils.quoted_message_parser import (
         extract_quoted_message_images as _extract_quoted_message_images,
@@ -170,16 +168,14 @@ class GrokSearchPlugin(Star):
         self._font_job = None
         set_default_headers(_load_host_default_headers())
         self._migrate_legacy_config()
-        # SDK v1 公开服务：每次加载生成唯一 instance_id，重载后旧实例失效
-        self._service = GrokSearchService(self)
 
-    def get_service(self, api_version: int = 1) -> GrokSearchService:
-        """SDK v1 公开服务入口；同次加载返回同一实例，重载后旧实例失效。"""
-        service = getattr(self, "_service", None)
-        if service is None:
-            service = GrokSearchService(self)
-            self._service = service
-        return service.for_api_version(api_version)
+        tools = [
+            GrokTool("grok_web_search", self.grok_tool, self._prepare_background_search)
+        ]
+        if self._cfg("enable_fetch", False):
+            tools.append(GrokTool("grok_web_fetch", self.grok_fetch_tool))
+        self.context.add_llm_tools(*tools)
+        self._llm_tools = tools
 
     def _cfg(self, key: str, default=None):
         return config_value(self.config, key, default)
@@ -272,22 +268,14 @@ class GrokSearchPlugin(Star):
         except Exception as e:
             logger.warning(f"[{PLUGIN_NAME}] Failed to convert image to base64: {e}")
 
-    def _unregister_skill_tools(self):
-        """Skill 安装成功后接管搜索，卸载插件自身的 LLM Tool。"""
-        if _llm_tools_registry is None:
-            return
-        _llm_tools_registry.remove_func("grok_web_search")
-        _llm_tools_registry.remove_func("grok_web_fetch")
-        logger.info(
-            f"[{PLUGIN_NAME}] Skill 已启用，已卸载 grok_web_search 和 grok_web_fetch 工具"
-        )
-
-    def _unregister_fetch_tool_if_disabled(self):
-        """未启用网页抓取时卸载 grok_web_fetch，保留搜索工具。"""
-        if _llm_tools_registry is None or self._cfg("enable_fetch", False):
-            return
-        _llm_tools_registry.remove_func("grok_web_fetch")
-        logger.info(f"[{PLUGIN_NAME}] 网页抓取未启用，已卸载 grok_web_fetch 工具")
+    def _retire_llm_tools(self, *, unregister: bool = False) -> None:
+        """阻止旧工具开始新调用，Skill 接管时仅移除本实例注册的对象。"""
+        for owned in self._llm_tools:
+            owned.active = False
+            if unregister:
+                registered = self.context.get_llm_tool_manager().func_list
+                registered[:] = [tool for tool in registered if tool is not owned]
+        self._llm_tools.clear()
 
     def _init_fonts(self, job=None):
         """Initialize card rendering fonts (runs in background)."""
@@ -356,16 +344,12 @@ class GrokSearchPlugin(Star):
             # 同步与安装都是工具切换门槛：同步失败不打包旧代码，安装失败不动工具
             skill_ready = self._migrate_skill_to_persistent() and self._install_skill()
         if skill_ready:
-            self._unregister_skill_tools()
-        else:
-            if not self._cfg("enable_skill", False):
-                self._uninstall_skill()
-            self._unregister_fetch_tool_if_disabled()
+            self._retire_llm_tools(unregister=True)
+            logger.info(f"[{PLUGIN_NAME}] Skill 已接管，已卸载插件的 LLM 工具")
+        elif not self._cfg("enable_skill", False):
+            self._uninstall_skill()
 
-        # SDK 门面在 initialize 完成后开放；不依赖字体下载与 Skill 安装结果
-        service = getattr(self, "_service", None)
-        if service is not None:
-            service.mark_initialized()
+        self.context.service.provide((GrokSearchService, GrokSearchServiceImpl(self)))
 
     async def _validate_config(self):
         """验证必要配置，并通过 v1/models 接口检查连通性"""
@@ -532,7 +516,7 @@ class GrokSearchPlugin(Star):
         return value
 
     async def _do_fetch(self, url: str) -> dict:
-        """共享网页抓取入口：LLM Tool 与 SDK 门面共用，返回完整结构化结果。"""
+        """为 LLM 工具和原生插件服务抓取网页，并返回结构化结果。"""
         return await execute_fetch(self._cfg, url)
 
     async def _run_reverse_image_search(
@@ -994,7 +978,17 @@ class GrokSearchPlugin(Star):
 
         return image_sent
 
-    @filter.llm_tool(name="grok_web_search")
+    async def _search_message_content(self, event: AstrMessageEvent):
+        text, images = await self._extract_content_from_event(event)
+        return (text if self._message_has_quoted(event) else None), images
+
+    async def _prepare_background_search(self, event: AstrMessageEvent, image_urls):
+        for ref in _image_input_values(image_urls):
+            if ref.startswith(("http://", "https://")) or _decode_data_image(ref):
+                continue
+            raise ValueError("后台 image_urls 只接受 HTTP/HTTPS 或内联图片")
+        return await self._search_message_content(event)
+
     async def grok_tool(
         self,
         event: AstrMessageEvent,
@@ -1068,13 +1062,10 @@ class GrokSearchPlugin(Star):
                     f"[{PLUGIN_NAME}] Failed to read image input: {type(e).__name__}: {e}"
                 )
         # 2. 从用户消息事件中自动提取内容
-        extra_text, event_images = await self._extract_content_from_event(event)
+        extra_text, event_images = (
+            prepared_search_message.get() or await self._search_message_content(event)
+        )
         images.extend(event_images)
-
-        # 只有消息链中确实包含引用/转发组件时，才使用 extra_text
-        # 避免普通消息的原文（含唤醒词+指令名）被重复拼接
-        if not self._message_has_quoted(event):
-            extra_text = None
 
         # 将引用/转发消息中提取的文本拼接到查询前面作为上下文
         if extra_text:
@@ -1112,7 +1103,6 @@ class GrokSearchPlugin(Star):
             return f"{evidence_text}\n\n{formatted}"
         return formatted
 
-    @filter.llm_tool(name="grok_web_fetch")
     async def grok_fetch_tool(self, event: AstrMessageEvent, url: str):
         """Read the accessible main content of a known webpage as Markdown via Grok browsing.
 
@@ -1137,28 +1127,16 @@ class GrokSearchPlugin(Star):
         return f"网页抓取失败: {error}"
 
     async def terminate(self):
-        """插件销毁：停用 SDK 门面，并取消本实例字体作业后有限等待其退出。
-
-        等待通过 asyncio.to_thread 进行，事件循环在等待期间保持响应；
-        作业令牌只取消本实例的下载，不影响热重载后新实例的作业。
-        线程为 daemon，超时放弃等待也不会阻塞宿主卸载。
-        """
-        service = getattr(self, "_service", None)
-        if service is not None:
-            # SDK 门面随实例停用：先拒绝新业务，结束后永久关闭
-            service.begin_shutdown()
-        try:
-            job = getattr(self, "_font_job", None)
-            thread = getattr(self, "_font_thread", None)
-            self._font_job = None
-            self._font_thread = None
-            if thread is None or not thread.is_alive():
-                return
-            if job is not None:
-                job.cancel()
-            await asyncio.to_thread(thread.join, _FONT_STOP_JOIN_SECONDS)
-            if thread.is_alive():
-                logger.warning(f"[{PLUGIN_NAME}] 字体线程未在时限内退出，放弃等待")
-        finally:
-            if service is not None:
-                service.close()
+        """停用本实例的工具，并在事件循环外限时等待字体线程退出。"""
+        self._retire_llm_tools()
+        job = getattr(self, "_font_job", None)
+        thread = getattr(self, "_font_thread", None)
+        self._font_job = None
+        self._font_thread = None
+        if thread is None or not thread.is_alive():
+            return
+        if job is not None:
+            job.cancel()
+        await asyncio.to_thread(thread.join, _FONT_STOP_JOIN_SECONDS)
+        if thread.is_alive():
+            logger.warning(f"[{PLUGIN_NAME}] 字体线程未在时限内退出，放弃等待")

@@ -6,9 +6,10 @@
 
 | 依赖 | 版本要求 | 说明 |
 |------|----------|------|
-| Python | >= 3.10 | |
-| AstrBot | >= v4.9.2 | 基础功能（指令 + LLM Tool） |
-| AstrBot | >= v4.13.2 | 使用 Skill 功能 |
+| Python | >= 3.12 | AstrBot 插件运行环境 |
+| AstrBot | >= 4.30.4 | 指令、LLM Tool、Skill 安装和原生插件服务 |
+
+独立运行 Skill 脚本不需要安装 AstrBot。
 
 **平台支持**: 全平台（无限制）
 
@@ -179,6 +180,10 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 图片输入会独立于反向搜图参数传递给 Grok，支持 WebChat 附件、本地路径、Data URI、base64 和 HTTP/HTTPS 图片；只有显式设置 `use_serpapi` / `use_saucenao` 或 `/grok --all` 时才调用对应反向搜图服务。HTTP 200 但正文为空时会进行有限重试，明确拒答、HTTP 400 和权限错误不会因该设置重试。
 当 LLM 需要搜索实时信息时，会自动调用 `grok_web_search` 工具。如果用户消息中包含图片，工具会自动提取图片进行多模态搜索。LLM 也可以通过 `image_urls` 参数主动传入图片链接。
 
+`grok_web_search` 和 `grok_web_fetch` 默认在当前调用中返回结果。模型可按次传入 `background_task: true`：AstrBot 提交任务后先返回含 `task_id` 的回执，完成后用结果唤醒原会话。如果当前上下文不能直接回复用户，两个工具仍在前台返回结果。
+
+后台搜索可使用消息附图、HTTP(S) 图片链接和内联图片，不接受模型传入的本地文件路径。如果插件在后台业务开始前被卸载或重载，旧任务不会再发起 Grok 请求；已经开始的请求继续执行。
+
 每次搜索请求会自动注入当前时间上下文（日期、星期、时区），帮助 Grok 更好地处理时效性查询。
 
 图片溯源时，一般照片、商品或地点优先 `use_serpapi`（Google Lens），插画作者、原图或动漫出处优先 `use_saucenao`；需扩大覆盖时可同时开启。仅描述图片或 OCR 不必开启；无有效图片或对应 Key 时本地跳过。
@@ -223,46 +228,33 @@ Python 3.12 的主要新特性包括:
 (耗时: 2345ms)
 ```
 
-## 插件服务接口（SDK v1）
+## 插件服务接口
 
-其他插件可在同一 AstrBot 进程内通过原生发现复用本插件的搜索、抓取与反向搜图能力，无需经过 LLM Tool 或消息文本。完整契约见 [docs/plugin-api.md](docs/plugin-api.md)。
+其他插件可以在事件处理函数中按需获取 `grok-web-search` 服务。`require()` 等待服务注册；取得句柄后，通过 `get_status()` 检查所需能力的本地配置。
 
 ```python
-def get_grok_service(context):
-    meta = context.get_registered_star("astrbot_plugin_grok_web_search")
-    if meta is None:
-        raise RuntimeError("注册表中未发现 Grok 插件，请检查安装与加载状态")
-    if not meta.activated:
-        raise RuntimeError("Grok 插件已禁用")
-    if meta.star_cls is None:
-        raise RuntimeError("Grok 插件尚无可调用实例")
-    getter = getattr(meta.star_cls, "get_service", None)
-    if not callable(getter):
-        raise RuntimeError("Grok 插件版本不支持 SDK，请升级")
-    return getter(api_version=1)
-
-
-service = get_grok_service(context)
-status = service.get_status()
-await service.wait_ready(timeout=5)  # 超时抛 TimeoutError
-
-result = await service.search("AstrBot 插件开发")
-page = await service.fetch("https://example.org/docs")
-agg = await service.reverse_image_search([b64_image], use_serpapi=True)
+service = await self.context.service.require(
+    plugin_id="piexian/astrbot_plugin_grok_web_search",
+    service_id="grok-web-search",
+    timeout=2,
+)
+status = await service.get_status()
+if status["search_ready"]:
+    result = await service.search("AstrBot 插件开发")
 ```
 
-说明：
+原生搜索不增加重试。HTTP 或网络错误直接返回，可重试的 HTTP 200 空响应沿用共享的 `max_retries` 和 `retry_delay`。
 
-- `state` 为 `initializing/ready/unavailable/closing/closed`；`ready` 仅表示本地配置满足任一能力，不保证上游可用。插件重载后旧 `service` 永久失效（`code=service_closed`）。
-- 业务方法分别校验自身配置：`fetch` 遵守 `enable_fetch`（关闭时 `code=feature_disabled`），反向搜图不替调用方启用未配置的收费后端；`search` 固定不自动重试。
-- 服务不暴露原始配置、API Key、extra_headers 或内部对象。
+如果调用方必须依赖本服务，可在自己的 `metadata.yaml` 的 `dependencies` 中声明 `piexian/astrbot_plugin_grok_web_search: ">=1.7.0,<2"`。如果这只是可选功能，可省略依赖，在获取或调用时处理宿主的 `ServiceUnavailableError`。五个异步方法及业务错误码见[插件服务文档](docs/plugin-api.md)。
 
 ## 项目结构
 
 ```
 astrbot_plugin_grok_web_search/
 ├── main.py              # 插件主入口（宿主注册、消息提取与展示）
-├── public_api.py        # SDK v1 公开服务门面（状态/能力/搜索/抓取/反向搜图）
+├── service_protocol.py   # 原生服务契约
+├── contract/grok-web-search/__init__.pyi  # 调用方类型存根
+├── public_api.py        # 原生服务实现
 ├── api/                 # API 客户端
 │   ├── grok_chat.py     # Chat Completions API 客户端
 │   ├── grok_responses.py# Responses API 客户端（xAI 官方）
@@ -272,7 +264,7 @@ astrbot_plugin_grok_web_search/
 │   ├── tool.py          # 共享工具（常量、工具函数、重试逻辑）
 │   ├── config.py        # 配置映射/默认值与 JSON 设置解析（唯一出口）
 │   ├── search_service.py# 搜索编排：选项规范化、模型/提示词解析与分发
-│   ├── fetch_service.py # 网页抓取编排：本地校验与 API 分发（Tool/SDK 共用）
+│   ├── fetch_service.py # 网页抓取编排：本地校验与 API 分发（LLM Tool 与原生服务共用）
 │   ├── skill_package.py # Skill 自包含安装包清单与打包/同步
 │   ├── image_search.py  # 反向搜图共享逻辑
 │   ├── card_render.py   # 搜索结果图片卡片渲染器（不进 Skill 包）

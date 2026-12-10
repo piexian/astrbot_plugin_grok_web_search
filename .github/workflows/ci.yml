@@ -37,7 +37,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
 
       - name: Install tools
@@ -70,7 +70,7 @@ jobs:
           python -c "import json; json.load(open('_conf_schema.json',encoding='utf-8')); print('_conf_schema.json OK')"
 
   tests:
-    name: Unit Tests
+    name: Plugin and standalone Skill tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -79,11 +79,16 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
+          cache: pip
 
-      - name: Install dependencies
-        # py7zr：字体解压链路的纯 Python 回退，CI 无系统 7z 时仍可完整验证
-        run: pip install pytest aiohttp pillow py7zr docstring-parser
+      - name: Test standalone Skill without AstrBot
+        run: |
+          python -m pip install pytest aiohttp pillow
+          python -m pytest -q tests/test_skill_package.py tests/test_skill_script.py
+
+      - name: Install complete AstrBot runtime
+        run: python -m pip install 'astrbot==4.30.4' pytest-asyncio -r requirements.txt
 
       - name: Run tests
         run: python -m pytest -q
