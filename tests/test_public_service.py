@@ -120,7 +120,7 @@ def _fetch_reply(content=PAGE, model="srv-model"):
     return _Response(json.dumps(payload))
 
 
-# ─── 真实 Main 装配（拦截 Skill/网络副作用） ──────────────────
+# 用真实插件装配服务，拦截外部 HTTP 请求。
 
 
 def _base_config(**overrides):
@@ -143,9 +143,6 @@ def _base_config(**overrides):
 def _make_plugin(monkeypatch, config=None, context=None):
     stub = _HTTPStub(monkeypatch)
     stub.route("/v1/models", _Response("{}", 200))
-    monkeypatch.setattr(
-        main_mod.GrokSearchPlugin, "_get_skill_manager", lambda self: None
-    )
     plugin = main_mod.GrokSearchPlugin(
         context=context if context is not None else service_context(),
         config=_base_config() if config is None else config,
@@ -272,11 +269,11 @@ async def test_status_and_capabilities_have_no_side_effects(monkeypatch):
     plugin.config["output_settings"] = {"render_as_image": True}
 
     def _boom(*args, **kwargs):
-        raise AssertionError("状态查询不得触发网络/校验/字体/Skill 副作用")
+        raise AssertionError("状态查询不得触发网络、配置校验、字体初始化或升级迁移")
 
     monkeypatch.setattr(aiohttp, "ClientSession", _boom)
     monkeypatch.setattr(plugin, "_validate_config", _boom)
-    monkeypatch.setattr(main_mod.GrokSearchPlugin, "_get_skill_manager", _boom)
+    monkeypatch.setattr(main_mod, "retire_legacy_skill", _boom)
     monkeypatch.setattr(font_loader, "begin_job", _boom)
 
     for _ in range(2):
@@ -508,11 +505,11 @@ async def test_search_param_validation(monkeypatch):
 async def test_business_calls_unavailable_if_plugin_initialize_fails(monkeypatch):
     plugin, stub = _make_plugin(monkeypatch)
 
-    def fail():
-        raise RuntimeError("tool setup failed")
+    async def fail():
+        raise RuntimeError("config validation failed")
 
-    monkeypatch.setattr(plugin, "_uninstall_skill", fail)
-    with pytest.raises(RuntimeError, match="tool setup failed"):
+    monkeypatch.setattr(plugin, "_validate_config", fail)
+    with pytest.raises(RuntimeError, match="config validation failed"):
         await initialize_plugin(plugin)
     with pytest.raises(ServiceUnavailableError):
         await plugin.context.service.require(PLUGIN_ID, SERVICE_ID, timeout=0)

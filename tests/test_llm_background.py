@@ -37,7 +37,7 @@ from astrbot.core.utils.active_event_registry import active_event_registry
 from astrbot.core.utils.shared_preferences import SharedPreferences
 from conftest import PKG, load
 from mcp.types import CallToolResult
-from native_services import initialize_plugin, service_context
+from native_services import service_context
 from PIL import Image as PILImage
 
 pytestmark = pytest.mark.asyncio
@@ -324,16 +324,15 @@ async def test_concurrent_fetches_do_not_share_arguments_or_wakeups(
     assert not a.tools.get_tool(FETCH).is_background_task
 
 
-async def test_skill_removes_only_its_own_instances(plugin, monkeypatch):
+async def test_unload_disables_only_its_own_tools(plugin):
     run = run_for(plugin)
-    plugin.config["tool_settings"]["enable_skill"] = True
-    monkeypatch.setattr(plugin, "_migrate_skill_to_persistent", lambda: True)
-    monkeypatch.setattr(plugin, "_install_skill", lambda: True)
     other = FunctionTool(name=FETCH, description="other provider", parameters={})
     plugin.context.add_llm_tools(other)
-    await initialize_plugin(plugin)
-    registered = plugin.context.get_llm_tool_manager().func_list
-    assert len(registered) == 1 and registered[0] is other and other.active
+    await plugin.terminate()
+    assert other.active
+    assert any(
+        tool is other for tool in plugin.context.get_llm_tool_manager().func_list
+    )
     with pytest.raises(ValueError, match="已停用"):
         await invoke(run, FETCH, url="https://example.org", background_task=True)
 

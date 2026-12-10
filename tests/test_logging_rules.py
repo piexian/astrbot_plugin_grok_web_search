@@ -15,7 +15,6 @@ PRODUCTION_FILES = sorted(
         *ROOT.glob("*.py"),
         *ROOT.glob("api/*.py"),
         *ROOT.glob("tool/*.py"),
-        *ROOT.glob("skill/scripts/*.py"),
     ]
 )
 
@@ -50,11 +49,10 @@ def test_font_loader_logs_via_astrbot_api():
 
 
 def test_shared_core_does_not_import_astrbot():
-    """共享核心/Skill 包内模块保持宿主无关。"""
+    """搜索核心不依赖宿主。"""
     shared = [
         ROOT / "tool" / "config.py",
         ROOT / "tool" / "search_service.py",
-        ROOT / "tool" / "skill_package.py",
         ROOT / "tool" / "tool.py",
         ROOT / "tool" / "image_search.py",
     ]

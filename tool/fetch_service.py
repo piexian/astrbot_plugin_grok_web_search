@@ -14,11 +14,8 @@ ConfigGetter = Callable[..., Any]
 
 
 def _load_api():
-    """延迟加载协议适配器；兼容插件包与 Skill 安装态两种包上下文。"""
-    try:
-        from ..api.grok_chat import grok_fetch
-    except ImportError:
-        from api.grok_chat import grok_fetch
+    from ..api.grok_chat import grok_fetch
+
     return grok_fetch
 
 

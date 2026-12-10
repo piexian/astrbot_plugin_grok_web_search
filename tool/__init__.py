@@ -1,4 +1,4 @@
-"""tool 包：从子模块 re-export 常用符号，便于 skill 脚本以 ``from tool import X`` 引用。"""
+"""导出插件共用的搜索与图片处理函数。"""
 
 from .image_search import (
     DEFAULT_IMAGE_SEARCH_MAX_IMAGES,

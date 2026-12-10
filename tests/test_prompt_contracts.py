@@ -230,10 +230,10 @@ def test_execute_search_model_and_retry_params(monkeypatch):
 
     asyncio.run(
         service.execute_search(
-            get_cfg, "Q", search_depth="basic", explicit_model="cli-x"
+            get_cfg, "Q", search_depth="basic", explicit_model="override-x"
         )
     )
-    assert chat.call_args.kwargs["model"] == "cli-x"
+    assert chat.call_args.kwargs["model"] == "override-x"
     assert chat.call_args.kwargs["max_retries"] == 5
 
     asyncio.run(service.execute_search(get_cfg, "Q", search_depth="basic"))

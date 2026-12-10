@@ -70,7 +70,7 @@ jobs:
           python -c "import json; json.load(open('_conf_schema.json',encoding='utf-8')); print('_conf_schema.json OK')"
 
   tests:
-    name: Plugin and standalone Skill tests
+    name: Plugin tests (AstrBot 4.30.4)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -82,13 +82,8 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Test standalone Skill without AstrBot
-        run: |
-          python -m pip install pytest aiohttp pillow
-          python -m pytest -q tests/test_skill_package.py tests/test_skill_script.py
-
-      - name: Install complete AstrBot runtime
-        run: python -m pip install 'astrbot==4.30.4' pytest-asyncio -r requirements.txt
+      - name: Install test dependencies
+        run: python -m pip install 'astrbot==4.30.4' pytest pytest-asyncio Pillow -r requirements.txt
 
       - name: Run tests
-        run: python -m pytest -q
+        run: ASTRBOT_ROOT="$(mktemp -d)" python -m pytest -q

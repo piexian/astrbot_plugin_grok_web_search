@@ -1,11 +1,4 @@
-"""
-AstrBot 插件：Grok 联网搜索
-
-通过 Grok API 进行实时联网搜索，支持：
-- /grok 指令
-- LLM Tool (grok_web_search)
-- Skill 脚本动态安装
-"""
+"""通过 Grok API 提供 /grok 指令、LLM 工具和原生插件服务。"""
 
 import asyncio
 import base64
@@ -29,6 +22,7 @@ from astrbot.core.utils.quoted_message.chain_parser import (
 
 from .api.saucenao import saucenao_search
 from .api.serpapi_lens import serpapi_lens_search
+from .legacy_skill import retire_legacy_skill
 from .llm_tools import GrokTool, prepared_search_message
 from .public_api import GrokSearchServiceImpl
 from .service_protocol import GrokSearchService
@@ -67,7 +61,6 @@ from .tool.image_search import (
     run_reverse_image_search,
 )
 from .tool.search_service import execute_search
-from .tool.skill_package import install_skill_package, sync_to_persistent
 from .tool.tool import (
     CMD_CARD_SYSTEM_PROMPT,
     CMD_TEXT_SYSTEM_PROMPT,
@@ -268,13 +261,10 @@ class GrokSearchPlugin(Star):
         except Exception as e:
             logger.warning(f"[{PLUGIN_NAME}] Failed to convert image to base64: {e}")
 
-    def _retire_llm_tools(self, *, unregister: bool = False) -> None:
-        """阻止旧工具开始新调用，Skill 接管时仅移除本实例注册的对象。"""
+    def _retire_llm_tools(self) -> None:
+        """卸载时阻止本实例的工具开始新调用。"""
         for owned in self._llm_tools:
             owned.active = False
-            if unregister:
-                registered = self.context.get_llm_tool_manager().func_list
-                registered[:] = [tool for tool in registered if tool is not owned]
         self._llm_tools.clear()
 
     def _init_fonts(self, job=None):
@@ -314,11 +304,7 @@ class GrokSearchPlugin(Star):
             logger.warning(f"[{PLUGIN_NAME}] 字体初始化异常: {e}")
 
     async def initialize(self):
-        """插件初始化：验证配置并处理 Skill 安装。
-
-        Skill 同步与安装均成功才卸载 LLM Tool；任一失败保留原有可用入口
-        （仍尊重 enable_fetch 开关）。
-        """
+        """初始化字体、验证配置并注册原生服务。"""
         # 后台线程初始化字体（仅在开启图片渲染模式下）；
         # terminate 通过作业令牌协作停止 + 线程内有界 join，不阻塞事件循环
         if self._cfg("render_as_image", False):
@@ -339,15 +325,10 @@ class GrokSearchPlugin(Star):
         # 校验 base_url/api_key
         await self._validate_config()
 
-        skill_ready = False
-        if self._cfg("enable_skill", False):
-            # 同步与安装都是工具切换门槛：同步失败不打包旧代码，安装失败不动工具
-            skill_ready = self._migrate_skill_to_persistent() and self._install_skill()
-        if skill_ready:
-            self._retire_llm_tools(unregister=True)
-            logger.info(f"[{PLUGIN_NAME}] Skill 已接管，已卸载插件的 LLM 工具")
-        elif not self._cfg("enable_skill", False):
-            self._uninstall_skill()
+        try:
+            await retire_legacy_skill(PLUGIN_NAME)
+        except Exception as exc:
+            logger.warning(f"[{PLUGIN_NAME}] 停用旧版 grok-search Skill 时出错：{exc}")
 
         self.context.service.provide((GrokSearchService, GrokSearchServiceImpl(self)))
 
@@ -408,105 +389,6 @@ class GrokSearchPlugin(Star):
             logger.warning(
                 f"[{PLUGIN_NAME}] API 连通性检查超时，请检查 base_url 是否可达"
             )
-
-    def _get_skill_manager(self):
-        """获取 SkillManager 实例（延迟导入）"""
-        if hasattr(self, "_skill_mgr"):
-            return self._skill_mgr
-        try:
-            from astrbot.core.skills import SkillManager
-
-            self._skill_mgr = SkillManager()
-        except ImportError:
-            self._skill_mgr = None
-        return self._skill_mgr
-
-    def _get_plugin_data_path(self) -> Path:
-        """获取插件持久化数据目录"""
-        try:
-            from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
-
-            plugin_data_root = Path(get_astrbot_plugin_data_path())
-        except ImportError:
-            # 回退到相对路径
-            plugin_data_root = Path(__file__).parent.parent.parent / "plugin_data"
-
-        # 插件专属目录
-        plugin_data_dir = plugin_data_root / PLUGIN_NAME
-        plugin_data_dir.mkdir(parents=True, exist_ok=True)
-        return plugin_data_dir
-
-    def _get_skill_persistent_path(self) -> Path:
-        """获取 Skill 持久化存储路径"""
-        return self._get_plugin_data_path() / "skill"
-
-    def _migrate_skill_to_persistent(self) -> bool:
-        """同步受管 Skill 文件到持久化目录；返回是否同步成功。
-
-        同步失败是安装门槛：失败时不用旧持久化内容打包，保留现有可用安装。
-        用户私有配置（config.json / config.local.json）不覆盖、不删除。
-        """
-        source_dir = Path(__file__).parent / "skill"
-        persistent_dir = self._get_skill_persistent_path()
-
-        if not source_dir.exists():
-            logger.error(f"[{PLUGIN_NAME}] Skill 源文件缺失: {source_dir}")
-            return False
-        if persistent_dir.is_symlink():
-            logger.error(
-                f"[{PLUGIN_NAME}] Skill 持久化目录是 symlink，拒绝同步: {persistent_dir}"
-            )
-            return False
-
-        try:
-            persistent_dir.mkdir(parents=True, exist_ok=True)
-            sync_to_persistent(persistent_dir)
-            logger.info(f"[{PLUGIN_NAME}] Skill 已同步到持久化目录: {persistent_dir}")
-            return True
-        except Exception as e:
-            logger.error(f"[{PLUGIN_NAME}] Skill 同步到持久化目录失败: {e}")
-            return False
-
-    def _install_skill(self) -> bool:
-        """通过 SkillManager 安装自包含 Skill 包；返回是否安装成功。"""
-        source_dir = self._get_skill_persistent_path()
-
-        if not source_dir.exists():
-            logger.error(f"[{PLUGIN_NAME}] Skill 持久化目录不存在: {source_dir}")
-            return False
-
-        if source_dir.is_symlink():
-            logger.error(
-                f"[{PLUGIN_NAME}] Skill 源目录是 symlink，拒绝安装: {source_dir}"
-            )
-            return False
-
-        skill_mgr = self._get_skill_manager()
-        if not skill_mgr:
-            logger.error(f"[{PLUGIN_NAME}] SkillManager 不可用，无法安装 Skill")
-            return False
-
-        try:
-            # 打包/备份/安装/用户配置恢复/失败回滚统一在共享安装器中完成
-            install_skill_package(skill_mgr, source_dir)
-            logger.info(f"[{PLUGIN_NAME}] Skill 已通过 SkillManager 安装并激活")
-            return True
-        except Exception as e:
-            logger.error(f"[{PLUGIN_NAME}] Skill 安装失败（已保留原安装）: {e}")
-            return False
-
-    def _uninstall_skill(self):
-        """通过 SkillManager 卸载 Skill"""
-        skill_mgr = self._get_skill_manager()
-        if not skill_mgr:
-            logger.error(f"[{PLUGIN_NAME}] SkillManager 不可用，无法卸载 Skill")
-            return
-
-        try:
-            skill_mgr.delete_skill("grok-search")
-            logger.info(f"[{PLUGIN_NAME}] Skill 已通过 SkillManager 卸载")
-        except Exception as e:
-            logger.error(f"[{PLUGIN_NAME}] Skill 卸载失败: {e}")
 
     def _parse_json_config(self, key: str) -> dict:
         """解析 JSON 配置项；解析失败记录告警并按空配置处理。"""

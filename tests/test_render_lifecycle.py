@@ -170,6 +170,19 @@ def test_citation_list_rendered_only_without_sources(monkeypatch):
 # ─── 渲染卸载到线程、并发串行化与取消安全 ────────────────────
 
 
+def test_main_card_render_is_offloaded_to_thread():
+    raw = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "asyncio.to_thread(" in raw
+    assert "await self._render_card_async(" in raw
+    # 渲染同步调用点已移除（import 语句除外）
+    body_calls = [
+        line.strip()
+        for line in raw.splitlines()
+        if line.strip().startswith("render_search_card(")
+    ]
+    assert body_calls == [], f"仍存在同步渲染调用: {body_calls}"
+
+
 def _render_namespace(fake_render):
     return {
         "__name__": "render_ns",
@@ -367,43 +380,15 @@ def test_render_repeated_cancel_preserves_cancelled_semantics_on_render_error():
     assert second_render_started.is_set()
 
 
-# ─── initialize：Skill 同步/安装是工具切换门槛 ────────────────
-
-
-@pytest.mark.parametrize("fetch", [False, True])
-@pytest.mark.parametrize(
-    ("skill", "sync", "install", "expected_calls", "takeover"),
-    [
-        (False, False, False, ["uninstall"], False),
-        (True, False, True, ["sync"], False),
-        (True, True, False, ["sync", "install"], False),
-        (True, True, True, ["sync", "install"], True),
-    ],
-)
-def test_skill_takeover_preserves_registered_tool_state(
-    fetch, skill, sync, install, expected_calls, takeover
-):
+def test_initialize_preserves_host_tool_state():
     context = service_context()
-    plugin = load("main").GrokSearchPlugin(
-        context, {"tool_settings": {"enable_skill": skill, "enable_fetch": fetch}}
-    )
+    plugin = load("main").GrokSearchPlugin(context)
     manager = context.get_llm_tool_manager()
-    names = ["grok_web_search", "grok_web_fetch"] if fetch else ["grok_web_search"]
-    assert [tool.name for tool in manager.func_list] == names
     search = manager.get_func("grok_web_search")
-    search.active = False  # 宿主在构造之后、initialize 之前恢复停用状态。
-
-    calls = []
-    plugin._migrate_skill_to_persistent = lambda: calls.append("sync") or sync
-    plugin._install_skill = lambda: calls.append("install") or install
-    plugin._uninstall_skill = lambda: calls.append("uninstall")
+    search.active = False
     asyncio.run(initialize_plugin(plugin))
-
-    assert calls == expected_calls
-    assert [tool.name for tool in manager.func_list] == ([] if takeover else names)
-    if not takeover:
-        assert manager.get_func("grok_web_search") is search
-        assert not search.active
+    assert manager.get_func("grok_web_search") is search
+    assert not search.active
 
 
 # ─── terminate：取消作业 + 异步有界等待 ───────────────────────

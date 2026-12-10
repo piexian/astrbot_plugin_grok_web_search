@@ -20,7 +20,7 @@ features = (await service.capabilities())["features"]
 
 等待超时或调用已卸载的旧句柄时，宿主会抛出 `astrbot.api.star.ServiceUnavailableError`。如果在插件生命周期回调中获取尚未注册的服务，宿主会立即抛出同一异常。提供方重载后，需要重新获取句柄。
 
-如果消费插件必须依赖本服务才能加载，可在自己的 `metadata.yaml` 声明：
+插件 v1.7.0 正式发布后，如果调用方必须依赖本服务才能加载，可在自己的 `metadata.yaml` 中声明：
 
 ```yaml
 dependencies:

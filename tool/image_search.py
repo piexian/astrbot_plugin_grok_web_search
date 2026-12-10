@@ -1,8 +1,4 @@
-"""反向搜图共享逻辑：/grok 参数解析、图片校验、后端编排与结果归一化。
-
-供 main.py（LLM Tool / /grok）与 skill/scripts/grok_search.py 共用，
-保证两个入口的拦截语义与结果契约一致。
-"""
+"""解析 /grok 参数、校验图片、调用反向搜图后端并归一化结果。"""
 
 import asyncio
 import base64
@@ -18,7 +14,7 @@ VALID_CMD_DEPTHS = ("basic", "advanced", "deep")
 # SerpAPI Image API 限制：格式与大小（https://serpapi.com/image-api）
 SERPAPI_MIMES = {"image/jpeg", "image/png", "image/webp"}
 SERPAPI_MAX_BYTES = 500 * 1000
-# 默认反向搜图配置（与 main.py CONFIG_DEFAULTS / skill _CONFIG_DEFAULTS 保持一致）
+# 默认反向搜图配置
 DEFAULT_IMAGE_SEARCH_TIMEOUT = 30
 DEFAULT_IMAGE_SEARCH_MAX_IMAGES = 3
 # 每家后端最多采纳的候选条数
@@ -306,7 +302,7 @@ async def run_reverse_image_search(
 ) -> dict[str, Any]:
     """反向搜图编排：校验 → 本地规划 → 并发调用注入的后端 → 归一化。
 
-    serpapi_fn / saucenao_fn 见 api 包适配函数；注入便于测试与 Skill 复用。
+    serpapi_fn 和 saucenao_fn 接收对应后端的适配函数。
     无有效图片时本地拦截，不会调用任何后端；单后端失败不影响另一家结果。
     proxy 沿用 connection_settings.proxy，透传给后端适配函数。
     """

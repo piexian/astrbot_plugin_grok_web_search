@@ -303,7 +303,7 @@ def build_search_query(
     max_results: int = 7,
     time_constraints: str = "",
 ) -> str:
-    """统一插件和 Skill 的搜索深度、数量与时间引导。"""
+    """把搜索深度、来源数量和时间范围写入查询提示词。"""
     guides = {
         "basic": "Resolve the main question directly using a few relevant sources.",
         "advanced": "Cover the main subquestions and cross-check important claims.",
@@ -749,11 +749,7 @@ def merge_citations_into_sources(
     sources: list[dict[str, Any]],
     citations: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    """把 API citations 按 URL 保序并入 sources；跳过空/重复/无效条目。
-
-    与 parse_sources_from_message 的去重语义一致，
-    作为插件与 Skill 共用的唯一 citations 合并出口。
-    """
+    """按 URL 向已有来源追加引用，跳过空、重复或无效的条目。"""
     if not citations:
         return sources
     seen = {str(src.get("url") or "") for src in sources}
