@@ -193,7 +193,7 @@ def test_fetch_does_not_fabricate_missing_page(monkeypatch, message):
 
 
 def test_fetch_passes_server_model_and_usage(monkeypatch):
-    """共享 fetch 透传服务端实际模型与 token 用量（Skill 诊断 JSON 依赖）。"""
+    """抓取结果保留服务端返回的模型与 token 用量。"""
     calls = []
     payload = json.dumps(
         {
@@ -391,7 +391,7 @@ def test_responses_duplicate_citations_collapse_to_single_source(monkeypatch):
 
 
 def test_error_results_carry_error_kind(monkeypatch):
-    """错误结果带类别标记，供 Skill 旧诊断输出分类使用。"""
+    """抓取失败时保留结构化错误类别。"""
     _mock_http(monkeypatch, "Unauthorized", status=401)
     result = asyncio.run(
         chat.grok_search(

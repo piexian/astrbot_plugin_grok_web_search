@@ -1,13 +1,19 @@
-"""SDK deadlines, diagnostic safety, and executable documentation."""
+"""原生服务的契约、诊断、抓取和文档回归。"""
 
 import ast
 import asyncio
+import inspect
 import re
 from functools import partial
+from runpy import run_path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from astrbot.core.star.service_contract import (
+    declared_service_id,
+    discover_service_names,
+)
 from conftest import ROOT, load
 
 public_api = load("public_api")
@@ -21,45 +27,46 @@ def _service(**overrides):
         "enable_fetch": True,
     }
     config.update(overrides)
-    service = public_api.GrokSearchService(
+    return public_api.GrokSearchServiceImpl(
         SimpleNamespace(
             _cfg=config.get, _do_fetch=partial(fetch_service.execute_fetch, config.get)
         )
     )
-    service.mark_initialized()
-    return service
 
 
-@pytest.mark.parametrize("timeout", [0, -1])
-def test_wait_ready_returns_existing_ready_snapshot_without_waiting(timeout):
-    service = _service()
-    assert asyncio.run(service.wait_ready(timeout)) == service.get_status()
-
-
-@pytest.mark.parametrize("timeout", [0, -1])
-@pytest.mark.parametrize("close", ["begin_shutdown", "close"])
-def test_closed_state_takes_precedence_over_wait_deadline(timeout, close):
-    service = _service()
-    getattr(service, close)()
-    with pytest.raises(public_api.PluginServiceError) as error:
-        asyncio.run(service.wait_ready(timeout))
-    assert error.value.code == "service_closed"
+def test_published_stub_matches_native_contract_and_implementation():
+    contract = load("service_protocol").GrokSearchService
+    assert declared_service_id(contract) == "grok-web-search"
+    assert discover_service_names(ROOT) == ["grok-web-search"]
+    stub_path = ROOT / "contract" / "grok-web-search" / "__init__.pyi"
+    stub = run_path(str(stub_path))[contract.__name__]
+    assert stub.__doc__ == contract.__doc__
+    methods = {"get_status", "capabilities", "search", "fetch", "reverse_image_search"}
+    for cls in (contract, stub):
+        assert {name for name in vars(cls) if not name.startswith("_")} == methods
+    for name in methods:
+        method = getattr(contract, name)
+        signature = inspect.signature(method, eval_str=True)
+        for cls in (stub, public_api.GrokSearchServiceImpl):
+            implementation = getattr(cls, name)
+            assert inspect.iscoroutinefunction(implementation)
+            assert inspect.signature(implementation, eval_str=True) == signature
+        assert method.__doc__ and getattr(stub, name).__doc__ == method.__doc__
 
 
 @pytest.mark.parametrize("field", ["base_url", "api_key"])
 @pytest.mark.parametrize("value", [None, 123, {}])
 def test_status_handles_cleared_or_malformed_credentials(field, value):
     service = _service(**{field: value})
-    assert service.get_status()["state"] == "unavailable"
-    service.close()
-    assert service.get_status()["state"] == "closed"
+    status = asyncio.run(service.get_status())
+    assert status["state"] == "unavailable" and status["reason"] == "not_configured"
 
 
 @pytest.mark.parametrize("document", ["README.md", "docs/plugin-api.md"])
 def test_sdk_documentation_python_examples_compile(document):
     text = (ROOT / document).read_text(encoding="utf-8")
     if document == "README.md":
-        text = text.split("## 插件服务接口（SDK v1）", 1)[1].split("## 项目结构", 1)[0]
+        text = text.split("## 插件服务接口", 1)[1].split("## 项目结构", 1)[0]
     blocks = re.findall(r"```python\n(.*?)```", text, re.S)
     assert blocks
     for block in blocks:

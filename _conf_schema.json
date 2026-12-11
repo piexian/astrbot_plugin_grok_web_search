@@ -119,7 +119,7 @@
       "custom_system_prompt": {
         "type": "text",
         "description": "自定义系统提示词",
-        "hint": "替换指令、LLM Tool 和 Skill 的搜索提示词；留空使用内置规则。建议保留 content/sources JSON 格式；网页抓取使用独立提示词",
+        "hint": "替换指令和 LLM Tool 的搜索提示词；留空使用内置规则。建议保留 content/sources JSON 格式；网页抓取使用独立提示词",
         "default": "",
         "editor_mode": true,
         "editor_language": "markdown",
@@ -178,18 +178,12 @@
   "tool_settings": {
     "type": "object",
     "description": "工具设置",
-    "hint": "控制 LLM Tool 与 Skill 安装",
+    "hint": "启用插件即注册搜索工具，网页抓取可单独开启",
     "items": {
       "enable_fetch": {
         "type": "bool",
         "description": "是否启用网页抓取工具",
         "hint": "启用后 AI 可调用 grok_web_fetch 抓取网页内容",
-        "default": false
-      },
-      "enable_skill": {
-        "type": "bool",
-        "description": "是否安装 Skill 到 skills 目录",
-        "hint": "安装 Skill 并禁用本插件的两个 LLM Tool；执行脚本仍需宿主执行工具",
         "default": false
       }
     }
@@ -372,11 +366,6 @@
     "invisible": true
   },
   "enable_fetch": {
-    "type": "bool",
-    "default": false,
-    "invisible": true
-  },
-  "enable_skill": {
     "type": "bool",
     "default": false,
     "invisible": true

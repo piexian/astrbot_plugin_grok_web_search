@@ -1,14 +1,11 @@
-"""搜索编排：选项规范化、模式/模型/提示词/重试解析与 API 分发。
-
-main.py（指令 / LLM Tool）与 skill 脚本共用；Chat 与 Responses 协议差异
-留在 api/ 各自适配器中，这里只做统一入口。
-"""
+"""解析搜索选项、模型、提示词与重试参数，再分发到对应协议适配器。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
+from ..api import grok_chat, grok_responses
 from .config import parse_json_setting
 from .tool import (
     DEFAULT_JSON_SYSTEM_PROMPT,
@@ -47,17 +44,6 @@ def resolve_retry_params(
     if codes and isinstance(codes, list):
         retryable = set(codes)
     return max_retries, retry_delay, retryable
-
-
-def _load_api():
-    """延迟加载协议适配器；兼容插件包与 Skill 安装态两种包上下文。"""
-    try:
-        from ..api.grok_chat import grok_fetch, grok_search
-        from ..api.grok_responses import grok_responses_search
-    except ImportError:
-        from api.grok_chat import grok_fetch, grok_search
-        from api.grok_responses import grok_responses_search
-    return grok_search, grok_responses_search, grok_fetch
 
 
 async def execute_search(
@@ -118,7 +104,6 @@ async def execute_search(
     if headers_error:
         raise ValueError(f"extra_headers {headers_error}")
 
-    grok_search, grok_responses_search, _ = _load_api()
     common_kwargs: dict[str, Any] = {
         "query": enriched_query,
         "base_url": get_cfg("base_url", ""),
@@ -138,8 +123,8 @@ async def execute_search(
     }
 
     if get_cfg("use_responses_api", False):
-        return await grok_responses_search(**common_kwargs)
-    return await grok_search(
+        return await grok_responses.grok_responses_search(**common_kwargs)
+    return await grok_chat.grok_search(
         reasoning_effort=reasoning_effort,
         reasoning_budget_tokens=reasoning_budget_tokens,
         stream=bool(get_cfg("enable_stream", False)),

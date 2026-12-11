@@ -1,8 +1,4 @@
-"""网页抓取编排：配置解析、本地校验与 API 分发。
-
-main.py（LLM Tool）与 public_api.py（SDK 门面）共用同一业务入口，
-保证两个入口的拦截语义一致：Tool 继续展示字符串，SDK 获取完整字典。
-"""
+"""为 LLM Tool 和原生服务校验网页抓取请求，并返回结构化结果。"""
 
 from __future__ import annotations
 
@@ -18,12 +14,23 @@ ConfigGetter = Callable[..., Any]
 
 
 def _load_api():
-    """延迟加载协议适配器；兼容插件包与 Skill 安装态两种包上下文。"""
-    try:
-        from ..api.grok_chat import grok_fetch
-    except ImportError:
-        from api.grok_chat import grok_fetch
+    from ..api.grok_chat import grok_fetch
+
     return grok_fetch
+
+
+def is_valid_fetch_url(url: str) -> bool:
+    """校验抓取 URL 的协议、主机、端口和空白字符。"""
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port  # 拒绝非数字或越界端口。
+        return (
+            parsed.scheme in ("http", "https")
+            and bool(parsed.hostname)
+            and not any(char.isspace() or ord(char) < 32 for char in url)
+        )
+    except ValueError:
+        return False
 
 
 async def execute_fetch(get_cfg: ConfigGetter, url: str) -> dict[str, Any]:
@@ -35,17 +42,7 @@ async def execute_fetch(get_cfg: ConfigGetter, url: str) -> dict[str, Any]:
     - ok=False + API 错误字段（失败，沿用作适配器的错误结构）
     """
     url = str(url or "")
-    try:
-        parsed = urlsplit(url)
-        _ = parsed.port  # 拒绝非数字或越界端口。
-        valid_url = (
-            parsed.scheme in ("http", "https")
-            and bool(parsed.hostname)
-            and not any(char.isspace() or ord(char) < 32 for char in url)
-        )
-    except ValueError:
-        valid_url = False
-    if not valid_url:
+    if not is_valid_fetch_url(url):
         return {
             "ok": False,
             "error_kind": "invalid_url",

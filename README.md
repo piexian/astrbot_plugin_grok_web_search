@@ -6,9 +6,8 @@
 
 | 依赖 | 版本要求 | 说明 |
 |------|----------|------|
-| Python | >= 3.10 | |
-| AstrBot | >= v4.9.2 | 基础功能（指令 + LLM Tool） |
-| AstrBot | >= v4.13.2 | 使用 Skill 功能 |
+| Python | >= 3.12 | AstrBot 插件运行环境 |
+| AstrBot | >= 4.30.4 | 指令、LLM 工具和原生插件服务 |
 
 **平台支持**: 全平台（无限制）
 
@@ -17,7 +16,6 @@
 - `/grok` 指令 - 直接执行搜索，支持附带图片进行多模态搜索
 - LLM Tool (`grok_web_search`) - 供 LLM 自动调用的实时搜索工具，支持搜索网页和 X (Twitter) 平台
 - LLM Tool (`grok_web_fetch`) - 网页内容抓取工具，将 URL 转为结构化 Markdown，利用 Grok 联网能力实现
-- Skill 脚本 - 可安装到 skills 目录供 LLM 脚本调用，支持 `--image-files` 传入图片
 - 搜索结果图片卡片 - 基于 Pillow 纯本地渲染，面板式布局，支持日/夜自动主题
 
 ## 安装
@@ -59,7 +57,7 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 | `max_retries` | int | 否 | 最大重试次数（默认: 3） |
 | `retry_delay` | float | 否 | 重试间隔时间（默认: 1 秒），429 时优先使用 Retry-After 头 |
 | `retryable_status_codes` | list | 否 | 可重试的 HTTP 状态码（默认: [429, 500, 502, 503, 504]） |
-| `custom_system_prompt` | text | 否 | 替换指令、LLM Tool 和 Skill 的搜索提示词；留空按输出目标选内置规则。建议保留 `content` / `sources` JSON 格式；网页抓取使用独立提示词 |
+| `custom_system_prompt` | text | 否 | 替换指令和 LLM Tool 的搜索提示词；留空按输出目标选内置规则。建议保留 `content` / `sources` JSON 格式；网页抓取使用独立提示词 |
 
 ### 输出设置
 
@@ -77,9 +75,8 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 | 配置项 | 类型 | 必填 | 说明 |
 |--------|------|------|------|
 | `enable_fetch` | bool | 否 | 启用网页抓取工具（默认: false），关闭时工具不会注册 |
-| `enable_skill` | bool | 否 | 安装 Skill 并禁用本插件的两个 LLM Tool；仍需宿主执行工具运行脚本 |
 
-> 工具开关在插件初始化时生效，修改配置后插件会自动重载卸载工具。
+启用插件即注册 `grok_web_search`；只有开启 `enable_fetch` 才注册 `grok_web_fetch`。
 
 ### 反向搜图设置
 
@@ -123,7 +120,7 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 | `extra_body` | JSON | 否 | 额外请求体参数 |
 | `extra_headers` | JSON | 否 | 额外请求头（覆盖宿主默认头；`Authorization`、`Content-Type` 始终由插件生成） |
 
-插件启动时可将宿主通用请求头（如 UA）用于 Grok 搜索、抓取与连通性检查；接口不可用时照常请求。覆盖顺序：宿主默认头 < `extra_headers` < 固定的 `Authorization` / `Content-Type`，字段名大小写不敏感。独立 Skill 不注入宿主头，可用 `extra_headers` 设置 UA。
+插件启动时可将宿主通用请求头（如 UA）用于 Grok 搜索、抓取与连通性检查；接口不可用时照常请求。覆盖顺序：宿主默认头 < `extra_headers` < 固定的 `Authorization` / `Content-Type`，字段名大小写不敏感。
 
 ## 使用
 
@@ -170,7 +167,7 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 ### 重试机制
 
 - `/grok` 指令启用自动重试，429 时优先使用服务端 `Retry-After` 头指定的等待时间，其他错误使用线性退避
-- LLM Tool 与 Skill 只对空响应使用共享 `max_retries` 预算；HTTP / 网络错误仍不自动重试
+- `grok_web_search` 只对空响应使用共享 `max_retries` 预算；HTTP / 网络错误仍不自动重试
 - `/grok` 的 HTTP / 网络错误与空响应共用 `max_retries` 预算；HTTP 200 空正文可重试，明确拒答、HTTP 400、401、403 不重试
 - HTTP 重试仍通过 `retryable_status_codes` 匹配状态码，网络异常与超时同样计入指令路径重试
 
@@ -178,6 +175,10 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 
 图片输入会独立于反向搜图参数传递给 Grok，支持 WebChat 附件、本地路径、Data URI、base64 和 HTTP/HTTPS 图片；只有显式设置 `use_serpapi` / `use_saucenao` 或 `/grok --all` 时才调用对应反向搜图服务。HTTP 200 但正文为空时会进行有限重试，明确拒答、HTTP 400 和权限错误不会因该设置重试。
 当 LLM 需要搜索实时信息时，会自动调用 `grok_web_search` 工具。如果用户消息中包含图片，工具会自动提取图片进行多模态搜索。LLM 也可以通过 `image_urls` 参数主动传入图片链接。
+
+`grok_web_search` 和 `grok_web_fetch` 默认在当前调用中返回结果。模型可按次传入 `background_task: true`：AstrBot 提交任务后先返回含 `task_id` 的回执，完成后用结果唤醒原会话。如果当前上下文不能直接回复用户，两个工具仍在前台返回结果。
+
+后台搜索可使用消息附图、HTTP(S) 图片链接和内联图片，不接受模型传入的本地文件路径。如果插件在后台业务开始前被卸载或重载，旧任务不会再发起 Grok 请求；已经开始的请求继续执行。
 
 每次搜索请求会自动注入当前时间上下文（日期、星期、时区），帮助 Grok 更好地处理时效性查询。
 
@@ -192,18 +193,6 @@ Chat Completions 与 Responses 请求始终声明 `web_search`；`enable_x_searc
 ```
 # LLM 可自动调用，例如用户说：
 "帮我看看 https://example.com 这个页面的内容"
-```
-
-### Skill
-
-开启 `enable_skill` 后，会把 SKILL.md、执行脚本与共享核心代码包（`tool/`、`api/`）一并安装到 `data/skills/grok-search/`，LLM 可读取 SKILL.md 后执行脚本。脚本与插件指令共用同一套请求编排和配置语义（代理、模型优先级、提示词、扩展参数），安装失败时保留插件原有 LLM Tool，不影响搜索。
-
-脚本使用 `--image-files` 接收本地图片，不自动提取消息附件。供 LLM 调用时使用 `--output llm`，仅返回正文、来源、候选证据和错误类别；默认 `--output json` 保留旧诊断字段供人工排查。
-
-```bash
-python scripts/grok_search.py --output llm --query "这张图片是什么？" --image-files "/path/to/image.jpg"
-python scripts/grok_search.py --output llm --query "找这张图的出处" --image-files "/path/to/image.jpg" --saucenao
-python scripts/grok_search.py --output llm --query "找出处并核实" --image-files "/path/a.jpg" --all
 ```
 
 ## 输出示例
@@ -223,68 +212,50 @@ Python 3.12 的主要新特性包括:
 (耗时: 2345ms)
 ```
 
-## 插件服务接口（SDK v1）
+## 插件服务接口
 
-其他插件可在同一 AstrBot 进程内通过原生发现复用本插件的搜索、抓取与反向搜图能力，无需经过 LLM Tool 或消息文本。完整契约见 [docs/plugin-api.md](docs/plugin-api.md)。
+其他插件可以在事件处理函数中按需获取 `grok-web-search` 服务。`require()` 等待服务注册；取得句柄后，通过 `get_status()` 检查所需能力的本地配置。
 
 ```python
-def get_grok_service(context):
-    meta = context.get_registered_star("astrbot_plugin_grok_web_search")
-    if meta is None:
-        raise RuntimeError("注册表中未发现 Grok 插件，请检查安装与加载状态")
-    if not meta.activated:
-        raise RuntimeError("Grok 插件已禁用")
-    if meta.star_cls is None:
-        raise RuntimeError("Grok 插件尚无可调用实例")
-    getter = getattr(meta.star_cls, "get_service", None)
-    if not callable(getter):
-        raise RuntimeError("Grok 插件版本不支持 SDK，请升级")
-    return getter(api_version=1)
-
-
-service = get_grok_service(context)
-status = service.get_status()
-await service.wait_ready(timeout=5)  # 超时抛 TimeoutError
-
-result = await service.search("AstrBot 插件开发")
-page = await service.fetch("https://example.org/docs")
-agg = await service.reverse_image_search([b64_image], use_serpapi=True)
+service = await self.context.service.require(
+    plugin_id="piexian/astrbot_plugin_grok_web_search",
+    service_id="grok-web-search",
+    timeout=2,
+)
+status = await service.get_status()
+if status["search_ready"]:
+    result = await service.search("AstrBot 插件开发")
 ```
 
-说明：
+原生搜索不增加重试。HTTP 或网络错误直接返回，可重试的 HTTP 200 空响应沿用共享的 `max_retries` 和 `retry_delay`。
 
-- `state` 为 `initializing/ready/unavailable/closing/closed`；`ready` 仅表示本地配置满足任一能力，不保证上游可用。插件重载后旧 `service` 永久失效（`code=service_closed`）。
-- 业务方法分别校验自身配置：`fetch` 遵守 `enable_fetch`（关闭时 `code=feature_disabled`），反向搜图不替调用方启用未配置的收费后端；`search` 固定不自动重试。
-- 服务不暴露原始配置、API Key、extra_headers 或内部对象。
+插件 v1.7.0 正式发布后，必须依赖本服务的调用方可在自己的 `metadata.yaml` 的 `dependencies` 中声明 `piexian/astrbot_plugin_grok_web_search: ">=1.7.0,<2"`。如果这只是可选功能，可省略依赖，在获取或调用时处理宿主的 `ServiceUnavailableError`。五个异步方法及业务错误码见[插件服务文档](docs/plugin-api.md)。
 
 ## 项目结构
 
 ```
 astrbot_plugin_grok_web_search/
 ├── main.py              # 插件主入口（宿主注册、消息提取与展示）
-├── public_api.py        # SDK v1 公开服务门面（状态/能力/搜索/抓取/反向搜图）
+├── service_protocol.py   # 原生服务契约
+├── contract/grok-web-search/__init__.pyi  # 调用方类型存根
+├── public_api.py        # 原生服务实现
 ├── api/                 # API 客户端
 │   ├── grok_chat.py     # Chat Completions API 客户端
 │   ├── grok_responses.py# Responses API 客户端（xAI 官方）
 │   ├── saucenao.py      # SauceNAO 反向搜图适配
 │   └── serpapi_lens.py  # SerpAPI Google Lens 适配
-├── tool/                # 工具模块（Skill 安装包的一部分）
+├── tool/                # 工具模块
 │   ├── tool.py          # 共享工具（常量、工具函数、重试逻辑）
 │   ├── config.py        # 配置映射/默认值与 JSON 设置解析（唯一出口）
 │   ├── search_service.py# 搜索编排：选项规范化、模型/提示词解析与分发
-│   ├── fetch_service.py # 网页抓取编排：本地校验与 API 分发（Tool/SDK 共用）
-│   ├── skill_package.py # Skill 自包含安装包清单与打包/同步
+│   ├── fetch_service.py # 网页抓取编排：本地校验与 API 分发（LLM Tool 与原生服务共用）
 │   ├── image_search.py  # 反向搜图共享逻辑
-│   ├── card_render.py   # 搜索结果图片卡片渲染器（不进 Skill 包）
-│   └── font_loader.py   # 字体多源下载与校验（不进 Skill 包）
+│   ├── card_render.py   # 搜索结果图片卡片渲染器
+│   └── font_loader.py   # 字体多源下载与校验
 ├── image/               # 示例图片
 ├── metadata.yaml        # 插件元数据
 ├── _conf_schema.json    # 配置项 Schema
-├── README.md
-└── skill/               # Skill 源（运行时同步到 plugin_data，保留用户配置）
-    ├── SKILL.md         # Skill 说明文档
-    └── scripts/
-        └── grok_search.py  # Skill CLI（复用插件共享核心 tool/ 与 api/）
+└── README.md
 ```
 
 ## 致谢

@@ -9,7 +9,6 @@ import asyncio
 import copy
 import json
 import sys
-import threading
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +17,6 @@ from conftest import ROOT, load
 tool = load("tool.tool")
 chat_mod = load("api.grok_chat")
 resp_mod = load("api.grok_responses")
-public_api = load("public_api")
 
 HOST_UA = "astrbot/9.9.9-fixture"
 
@@ -416,55 +414,11 @@ def test_host_headers_success_returns_copy(monkeypatch):
 # ─── 插件入口注入接线 ────────────────────────────────────────
 
 
-def test_plugin_init_injects_host_headers():
-    """__init__ 实际把可选取得的宿主头注入共享请求层。"""
-    tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8"))
-    method = copy.deepcopy(
-        next(
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef) and node.name == "__init__"
-        )
-    )
-    method.decorator_list = []
+def test_plugin_init_injects_host_headers(monkeypatch):
+    from native_services import service_context
 
-    class _StarShim:
-        def __init__(self, context):
-            self.context = context
-
-    module = ast.fix_missing_locations(
-        ast.Module(
-            body=[
-                ast.ImportFrom(
-                    module="__future__",
-                    names=[ast.alias(name="annotations")],
-                    level=0,
-                ),
-                ast.ClassDef(
-                    name="Plugin",
-                    bases=[ast.Name(id="_StarShim", ctx=ast.Load())],
-                    keywords=[],
-                    body=[method],
-                    decorator_list=[],
-                ),
-            ],
-            type_ignores=[],
-        )
-    )
-    namespace = {
-        "__name__": "init_ns",
-        "__package__": "probe",
-        "threading": threading,
-        "_StarShim": _StarShim,
-        "_load_host_default_headers": lambda: {"User-Agent": HOST_UA},
-        "set_default_headers": tool.set_default_headers,
-        "GrokSearchService": public_api.GrokSearchService,
-    }
-    exec(compile(module, "main.py:__init__", "exec"), namespace)
-    plugin_cls = namespace["Plugin"]
-    plugin_cls._migrate_legacy_config = lambda self: None
-
-    plugin = plugin_cls(object(), {"base_url": "https://example.invalid"})
+    builder = SimpleNamespace(build_provider_headers=lambda: {"User-Agent": HOST_UA})
+    monkeypatch.setitem(sys.modules, "astrbot.core.provider.headers", builder)
+    load("main").GrokSearchPlugin(service_context())
 
     assert tool.get_default_headers() == {"User-Agent": HOST_UA}
-    assert plugin.config == {"base_url": "https://example.invalid"}

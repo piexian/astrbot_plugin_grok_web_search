@@ -8,8 +8,6 @@
 
 取消采用 DownloadJob 令牌：每个作业持有独立取消标记与临时目录
 （``.fontjob-<id>/``），terminate 只取消本实例作业，热重载互不干扰。
-日志直接使用宿主 ``astrbot.api.logger``；本模块仅供插件进程使用，
-不进入 Skill 安装包。
 """
 
 from __future__ import annotations

@@ -10,44 +10,24 @@ from typing import Any
 
 import aiohttp
 
-try:  # 插件包上下文（相对导入）
-    from ..tool.tool import (
-        DEFAULT_JSON_SYSTEM_PROMPT,
-        DEFAULT_MODEL,
-        FETCH_SYSTEM_PROMPT,
-        IMAGE_UNSUPPORTED_ERROR,
-        build_headers,
-        build_user_content,
-        format_http_error,
-        get_local_time_info,
-        is_retryable_empty_response,
-        make_error_result,
-        merge_extra_body,
-        normalize_base_url,
-        parse_sources_from_message,
-        retry_request,
-        strip_stream_decorations,
-        validate_config,
-    )
-except ImportError:  # Skill 安装态的顶层包上下文
-    from tool.tool import (
-        DEFAULT_JSON_SYSTEM_PROMPT,
-        DEFAULT_MODEL,
-        FETCH_SYSTEM_PROMPT,
-        IMAGE_UNSUPPORTED_ERROR,
-        build_headers,
-        build_user_content,
-        format_http_error,
-        get_local_time_info,
-        is_retryable_empty_response,
-        make_error_result,
-        merge_extra_body,
-        normalize_base_url,
-        parse_sources_from_message,
-        retry_request,
-        strip_stream_decorations,
-        validate_config,
-    )
+from ..tool.tool import (
+    DEFAULT_JSON_SYSTEM_PROMPT,
+    DEFAULT_MODEL,
+    FETCH_SYSTEM_PROMPT,
+    IMAGE_UNSUPPORTED_ERROR,
+    build_headers,
+    build_user_content,
+    format_http_error,
+    get_local_time_info,
+    is_retryable_empty_response,
+    make_error_result,
+    merge_extra_body,
+    normalize_base_url,
+    parse_sources_from_message,
+    retry_request,
+    strip_stream_decorations,
+    validate_config,
+)
 
 
 async def grok_search(

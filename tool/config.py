@@ -1,8 +1,4 @@
-"""插件配置映射、默认值与读取的唯一出口。
-
-main.py 与 skill/scripts/grok_search.py 共用，保证分组/平铺兼容、
-默认值和 extra_body / extra_headers 的 JSON 解析语义一致。
-"""
+"""读取插件分组配置、迁移旧平铺键并解析 JSON 设置。"""
 
 from __future__ import annotations
 
@@ -40,7 +36,6 @@ CONFIG_PATHS: dict[str, tuple[str, str]] = {
     "card_theme": ("output_settings", "card_theme"),
     "max_sources": ("output_settings", "max_sources"),
     "enable_fetch": ("tool_settings", "enable_fetch"),
-    "enable_skill": ("tool_settings", "enable_skill"),
     "serpapi_api_key": ("reverse_image_search", "serpapi_api_key"),
     "saucenao_api_key": ("reverse_image_search", "saucenao_api_key"),
     "image_search_timeout": ("reverse_image_search", "image_search_timeout"),
@@ -72,7 +67,6 @@ CONFIG_DEFAULTS: dict[str, Any] = {
     "card_theme": "auto",
     "max_sources": 5,
     "enable_fetch": False,
-    "enable_skill": False,
     "serpapi_api_key": "",
     "saucenao_api_key": "",
     "image_search_timeout": DEFAULT_IMAGE_SEARCH_TIMEOUT,
